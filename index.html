@@ -6,7 +6,7 @@
 <title>Азбука и слова для малышей 🐱</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&family=Bad+Script&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&family=Caveat:wght@400;700&family=Bad+Script&display=swap" rel="stylesheet">
 <style>
 /* ПЕРЕМЕННЫЕ И БАЗОВЫЕ СТИЛИ */
 :root{
@@ -412,7 +412,7 @@ body{
   </div>
   <div class="trace-progress" id="trace-progress"></div>
   <div id="trace-canvas-wrap"><canvas id="trace-canvas"></canvas></div>
-  <div class="trace-hint">Обведи букву пальчиком или мышкой по светлому контуру</div>
+  <div class="trace-hint">Обведи прописную букву пальчиком или мышкой по голубому контуру</div>
   <div class="trace-buttons">
     <button class="btn small sky" onclick="clearTraceInk()">🧽 Стереть</button>
     <button class="btn small mint" onclick="finishTraceClick()">✅ Готово</button>
@@ -1137,7 +1137,10 @@ const GAME_BUILDERS = {
    потом строчную. Совпадение проверяем по маске глифа: буква
    рисуется на скрытом canvas, а штрихи ребёнка сравниваются с ней.
    Порог мягкий — достаточно «чуть-чуть» попасть по букве.        */
-const TRACE_FONT = '"Bad Script", "Segoe Script", cursive';
+// Caveat — курсив с наклоном, ближе всего к школьной прописи;
+// Bad Script — запасной рукописный шрифт
+const TRACE_FONT = '"Caveat", "Bad Script", "Segoe Script", cursive';
+const TRACE_SLANT = -0.24; // наклон букв вправо, как в прописях
 let trace = null;
 
 // Показ карточки в меню только школьникам
@@ -1160,6 +1163,7 @@ function openTrace(fresh){
   const go = () => startTraceLetter();
   if(document.fonts && document.fonts.load){
     Promise.all([
+      document.fonts.load('400 100px "Caveat"'),
       document.fonts.load('400 100px "Bad Script"'),
       document.fonts.ready
     ]).then(go, go);
@@ -1193,13 +1197,54 @@ function speakTraceTask(){
   speak((big ? 'Обведи большую букву ' : 'Обведи маленькую букву ') + trace.ch);
 }
 
-// Подбираем размер шрифта так, чтобы буква влезала в canvas
+// Подбираем размер шрифта так, чтобы буква влезала в canvas целиком
 function traceFontPx(ctx, size){
   let px = Math.round(size * 0.72);
   ctx.font = '400 ' + px + 'px ' + TRACE_FONT;
-  const w = ctx.measureText(trace.ch).width;
-  if(w > size * 0.86){ px = Math.floor(px * size * 0.86 / w); ctx.font = '400 ' + px + 'px ' + TRACE_FONT; }
+  let m = ctx.measureText(trace.ch);
+  const w = m.width;
+  if(w > size * 0.8){ px = Math.floor(px * size * 0.8 / w); ctx.font = '400 ' + px + 'px ' + TRACE_FONT; }
+  m = ctx.measureText(trace.ch);
+  const h = (m.actualBoundingBoxAscent || px * 0.75) + (m.actualBoundingBoxDescent || px * 0.25);
+  if(h > size * 0.7){ px = Math.floor(px * size * 0.7 / h); ctx.font = '400 ' + px + 'px ' + TRACE_FONT; }
   return px;
+}
+
+// Общая геометрия буквы: и контур, и скрытая маска рисуются одинаково,
+// иначе проверка совпадения сломается
+function traceGlyph(ctx, ch, mode, hint){
+  ctx.font = '400 ' + trace.fontPx + 'px ' + TRACE_FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.save();
+  ctx.translate(trace.size / 2, trace.yBase);
+  ctx.transform(1, 0, TRACE_SLANT, 1, 0, 0);
+  if(mode === 'fill'){ ctx.fillStyle = hint; ctx.fillText(ch, 0, 0); }
+  else { ctx.strokeStyle = hint; ctx.lineWidth = 2; ctx.strokeText(ch, 0, 0); }
+  ctx.restore();
+}
+
+// Линии-направляющие, как в прописи: верхняя строка, пунктир посередине, базовая
+function drawTraceGuides(ctx){
+  const size = trace.size;
+  const top = trace.yBase - trace.asc;
+  const base = trace.yBase;
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#d8e2ec';
+  const m = size * 0.06;
+  [top, base].forEach(y => {
+    ctx.beginPath();
+    ctx.moveTo(m, y); ctx.lineTo(size - m, y);
+    ctx.stroke();
+  });
+  ctx.setLineDash([8, 8]);
+  ctx.strokeStyle = '#c3cfdd';
+  const mid = top + (base - top) * 0.52;
+  ctx.beginPath();
+  ctx.moveTo(m, mid); ctx.lineTo(size - m, mid);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function setupTraceCanvas(){
@@ -1212,29 +1257,28 @@ function setupTraceCanvas(){
   canvas.style.width = size + 'px';
   canvas.style.height = size + 'px';
   const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
+  // setTransform, а не scale: setup вызывается для каждой буквы, scale бы накапливался
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   trace.size = size;
   trace.ctx = ctx;
   trace.canvas = canvas;
+  trace.yBase = Math.round(size * 0.72);
   trace.fontPx = traceFontPx(ctx, size);
+  const m = ctx.measureText(trace.ch);
+  trace.asc = m.actualBoundingBoxAscent || trace.fontPx * 0.7;
+  trace.desc = m.actualBoundingBoxDescent || trace.fontPx * 0.2;
 }
 
-// Рисуем фон: контур буквы (+ подсказка-заливка после неудач)
+// Рисуем фон: линии-направляющие, контур буквы (+ подсказка-заливка после неудач)
 function drawTraceBase(){
   const ctx = trace.ctx, size = trace.size;
   ctx.clearRect(0, 0, size, size);
-  ctx.font = '400 ' + trace.fontPx + 'px ' + TRACE_FONT;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const cx = size / 2, cy = size / 2 + size * 0.02;
+  drawTraceGuides(ctx);
   if(trace.fails >= 2){
     // после двух попыток показываем букву бледной заливкой — легче попасть
-    ctx.fillStyle = '#ffe4ec';
-    ctx.fillText(trace.ch, cx, cy);
+    traceGlyph(ctx, trace.ch, 'fill', '#ffe4ec');
   }
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#e3d5c5';
-  ctx.strokeText(trace.ch, cx, cy);
+  traceGlyph(ctx, trace.ch, 'stroke', '#b9c8dd');
 }
 
 function redrawTrace(){
@@ -1329,7 +1373,12 @@ function checkTrace(){
   octx.textAlign = 'center';
   octx.textBaseline = 'middle';
   octx.fillStyle = '#000';
-  octx.fillText(trace.ch, size / 2, size / 2 + size * 0.02);
+  octx.textBaseline = 'alphabetic';
+  octx.save();
+  octx.translate(size / 2, trace.yBase);
+  octx.transform(1, 0, TRACE_SLANT, 1, 0, 0);
+  octx.fillText(trace.ch, 0, 0);
+  octx.restore();
   const data = octx.getImageData(0, 0, size, size).data;
   const glyph = new Set();
   for(let y = 0; y < size; y += 2){
