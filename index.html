@@ -6,7 +6,7 @@
 <title>Азбука и слова для малышей 🐱</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&family=Caveat:wght@400;700&family=Bad+Script&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
 <style>
 /* ПЕРЕМЕННЫЕ И БАЗОВЫЕ СТИЛИ */
 :root{
@@ -1137,10 +1137,79 @@ const GAME_BUILDERS = {
    потом строчную. Совпадение проверяем по маске глифа: буква
    рисуется на скрытом canvas, а штрихи ребёнка сравниваются с ней.
    Порог мягкий — достаточно «чуть-чуть» попасть по букве.        */
-// Caveat — курсив с наклоном, ближе всего к школьной прописи;
-// Bad Script — запасной рукописный шрифт
-const TRACE_FONT = '"Caveat", "Bad Script", "Segoe Script", cursive';
-const TRACE_SLANT = -0.24; // наклон букв вправо, как в прописях
+// Буквы нарисованы от руки как траектории штрихов (M/L/C) в глиф-боксе 100×130:
+// baseline y=90, верх заглавных y=15, верх строчных y=50, хвосты до y=112.
+// Формы — классическая школьная пропись; наклон добавляется при отрисовке.
+const TRACE_SLANT = -0.27; // наклон вправо: x' = x + SLANT*(y-90)
+const TRACE_STROKE = 9;    // толщина «дорожки» для обводки в единицах глифа
+const TRACE_PATHS = {
+  А: ["M32 90 L58 15 L84 90", "M42 60 L74 60"],
+  Б: ["M26 19 C34 16 46 15 56 16 L48 90 C64 91 78 82 73 67 C70 59 58 58 50 60"],
+  В: ["M46 16 L46 90", "M46 16 C62 14 74 23 72 34 C70 44 58 47 46 46", "M46 46 C66 44 82 56 78 72 C74 86 58 92 46 88"],
+  Г: ["M28 18 L64 15", "M32 17 L32 90"],
+  Д: ["M40 26 L52 23 L32 88 L76 88 L54 23", "M36 88 C34 100 28 110 18 106"],
+  Е: ["M70 15 L44 17 L44 90 L72 89", "M44 52 L66 51"],
+  Ё: ["M70 15 L44 17 L44 90 L72 89", "M44 52 L66 51", "M50 5 L50.01 5", "M64 5 L64.01 5"],
+  Ж: ["M52 16 L52 90", "M48 24 L20 52 L48 82", "M56 24 L84 52 L56 82"],
+  З: ["M32 24 C34 15 48 11 57 16 C66 21 65 36 51 44", "M51 44 C70 42 80 54 78 68 C76 84 58 95 43 90 C35 87 29 81 27 74"],
+  И: ["M40 16 L40 90 L88 16 L88 90"],
+  Й: ["M40 16 L40 90 L88 16 L88 90", "M56 6 C61 1 71 1 76 6"],
+  К: ["M40 16 L40 90", "M40 52 C48 40 58 28 64 16", "M40 52 C48 60 60 74 68 90"],
+  Л: ["M22 34 C28 22 40 16 52 16 C58 40 66 64 76 90", "M52 16 L30 90"],
+  М: ["M36 90 L36 16 L64 62 L92 16 L92 90"],
+  Н: ["M40 16 L40 90", "M88 16 L88 90", "M40 52 L88 52"],
+  О: ["M60 16 L66 17 L72 20 L77 24 L82 30 L85 37 L87 45 L88 53 L87 61 L85 69 L82 76 L77 82 L72 86 L66 89 L60 90 L54 89 L48 86 L43 82 L38 76 L35 69 L33 61 L32 53 L33 45 L35 37 L38 30 L43 24 L48 20 L54 17 L60 16"],
+  П: ["M40 16 L40 90", "M88 16 L88 90", "M40 17 L88 15"],
+  Р: ["M44 16 L44 90", "M44 16 C64 14 78 24 76 38 C74 52 62 56 44 54"],
+  С: ["M75 23 L71 20 L67 18 L62 16 L58 16 L53 17 L48 18 L44 20 L40 23 L37 27 L34 31 L31 36 L29 42 L28 47 L28 53 L28 59 L29 64 L31 70 L34 75 L37 79 L40 83 L44 86 L48 88 L53 89 L58 90 L62 90 L67 88 L71 86 L75 83"],
+  Т: ["M28 17 L90 15", "M58 16 L58 90"],
+  У: ["M38 18 C44 36 52 52 60 62 C66 52 74 36 78 18", "M78 18 C76 44 66 88 52 108 C47 115 38 116 34 110"],
+  Ф: ["M60 16 L60 90", "M60 29 L66 30 L71 31 L76 34 L80 38 L83 43 L85 48 L86 53 L85 58 L83 63 L80 68 L76 72 L71 75 L66 76 L60 77 L54 76 L49 75 L44 72 L40 68 L37 63 L35 58 L34 53 L35 48 L37 43 L40 38 L44 34 L49 31 L54 30 L60 29"],
+  Х: ["M34 16 C46 38 62 62 88 90", "M88 16 C74 40 56 64 34 90"],
+  Ц: ["M40 16 L40 88 L82 88", "M82 16 L82 102 C82 108 76 110 71 106"],
+  Ч: ["M40 16 L40 54 C48 74 62 86 80 90", "M80 16 L80 90"],
+  Ш: ["M32 16 L32 76 C32 95 54 95 54 76 L54 16", "M54 16 L54 76 C54 95 76 95 76 76 L76 16"],
+  Щ: ["M32 16 L32 76 C32 95 54 95 54 76 L54 16", "M54 16 L54 76 C54 95 76 95 76 76 L76 102 C76 108 70 110 65 106"],
+  Ъ: ["M36 56 L36 90", "M36 60 L64 58 C78 58 86 68 84 79 C82 90 70 94 58 91 C50 91 42 91 36 90"],
+  Ы: ["M40 16 L40 90", "M40 56 L64 54 C78 54 86 66 84 78 C82 90 70 94 58 91 C50 91 44 91 40 90"],
+  Ь: ["M44 16 L44 90", "M44 60 C58 58 72 66 70 78 C68 88 56 93 44 90 L44 90"],
+  Э: ["M41 23 L45 20 L49 18 L54 16 L58 16 L63 17 L68 18 L72 20 L76 23 L79 27 L82 31 L85 36 L87 42 L88 47 L88 53 L88 59 L87 64 L85 70 L82 75 L79 79 L76 83 L72 86 L68 88 L63 89 L58 90 L54 90 L49 88 L45 86 L41 83", "M42 52 L84 51"],
+  Ю: ["M30 16 L30 90", "M30 52 L40 52", "M62 16 L68 17 L73 20 L78 24 L82 30 L85 37 L87 45 L88 53 L87 61 L85 69 L82 76 L78 82 L73 86 L68 89 L62 90 L56 89 L51 86 L46 82 L42 76 L39 69 L37 61 L36 53 L37 45 L39 37 L42 30 L46 24 L51 20 L56 17 L62 16"],
+  Я: ["M76 16 L76 90", "M76 16 C58 14 44 24 44 38 C44 50 58 56 72 54", "M44 38 C40 56 34 74 28 90"],
+  а: ["M46 50 L50 51 L55 52 L58 54 L62 58 L64 61 L65 66 L66 70 L65 74 L64 79 L62 82 L58 86 L55 88 L50 89 L46 90 L42 89 L37 88 L34 86 L30 82 L28 79 L27 74 L26 70 L27 66 L28 61 L30 58 L34 54 L37 52 L42 51 L46 50", "M66 52 C65 66 63 78 62 86 C62 92 69 93 73 88"],
+  б: ["M52 18 C50 14 45 14 42 17", "M52 18 L52 88", "M52 62 C64 58 76 66 74 78 C72 88 60 92 52 88"],
+  в: ["M44 20 L44 90", "M44 20 C56 18 64 26 62 34 C60 42 52 45 44 44", "M44 44 C58 42 70 52 66 64 C62 76 52 82 44 88"],
+  г: ["M44 50 C44 62 44 76 44 84 C44 91 52 92 56 86"],
+  д: ["M36 60 L48 57 L34 88 L66 88 L50 57", "M38 88 C36 100 30 110 22 106"],
+  е: ["M48 50 L52 51 L57 52 L60 54 L64 58 L66 61 L67 66 L68 70 L67 74 L66 79 L64 82 L60 86 L57 88 L52 89 L48 90 L44 89 L39 88 L36 86 L32 82 L30 79 L29 74 L28 70 L29 66 L30 61 L32 58 L36 54 L39 52 L44 51 L48 50", "M28 69 L67 68"],
+  ё: ["M48 50 L52 51 L57 52 L60 54 L64 58 L66 61 L67 66 L68 70 L67 74 L66 79 L64 82 L60 86 L57 88 L52 89 L48 90 L44 89 L39 88 L36 86 L32 82 L30 79 L29 74 L28 70 L29 66 L30 61 L32 58 L36 54 L39 52 L44 51 L48 50", "M28 69 L67 68", "M42 38 L42.01 38", "M54 38 L54.01 38"],
+  ж: ["M50 50 L50 90", "M47 56 L28 70 L47 86", "M53 56 L72 70 L53 86"],
+  з: ["M38 58 C40 51 48 48 55 51 C62 54 62 64 54 68 C50 70 46 70 44 69", "M44 69 C56 66 68 72 68 81 C68 89 56 94 46 90 C41 88 37 84 36 79"],
+  и: ["M38 50 C38 62 38 74 39 79 C40 94 60 94 61 79 C62 74 62 62 62 50"],
+  й: ["M38 50 C38 62 38 74 39 79 C40 94 60 94 61 79 C62 74 62 62 62 50", "M44 40 C48 35 56 35 60 40"],
+  к: ["M42 50 L42 90", "M42 68 C48 60 54 54 58 50", "M42 68 C50 74 58 82 62 90"],
+  л: ["M24 62 C28 54 36 50 46 50 C52 64 58 78 64 90", "M46 50 L30 90"],
+  м: ["M32 90 L32 50 L52 76 L72 50 L72 90"],
+  н: ["M36 50 L36 90", "M70 50 L70 90", "M36 68 L70 68"],
+  о: ["M48 50 L52 51 L57 52 L60 54 L64 58 L66 61 L67 66 L68 70 L67 74 L66 79 L64 82 L60 86 L57 88 L52 89 L48 90 L44 89 L39 88 L36 86 L32 82 L30 79 L29 74 L28 70 L29 66 L30 61 L32 58 L36 54 L39 52 L44 51 L48 50"],
+  п: ["M36 50 L36 90", "M72 50 L72 90", "M36 51 L72 50"],
+  р: ["M42 50 C42 70 42 92 41 104 C41 111 34 113 30 108", "M42 50 C54 48 66 58 64 70 C62 82 52 88 42 86"],
+  с: ["M61 55 L58 53 L55 51 L52 50 L49 50 L46 50 L43 51 L40 52 L37 53 L34 56 L32 58 L30 61 L29 64 L28 67 L28 70 L28 73 L29 76 L30 79 L32 82 L34 84 L37 87 L40 88 L43 89 L46 90 L49 90 L52 90 L55 89 L58 87 L61 85"],
+  т: ["M34 50 L34 78 C34 94 54 94 56 78 L56 50", "M56 50 L56 78 C56 88 76 88 78 78 L78 50"],
+  у: ["M38 50 C44 62 52 74 58 82 C64 74 72 62 76 50", "M76 50 C70 74 58 100 46 110 C40 115 32 112 33 105"],
+  ф: ["M50 26 L50 112", "M50 50 L54 51 L59 52 L62 54 L66 58 L68 61 L69 66 L70 70 L69 74 L68 79 L66 82 L62 86 L59 88 L54 89 L50 90 L46 89 L41 88 L38 86 L34 82 L32 79 L31 74 L30 70 L31 66 L32 61 L34 58 L38 54 L41 52 L46 51 L50 50"],
+  х: ["M36 50 C46 62 58 76 70 90", "M70 50 C58 64 46 78 36 90"],
+  ц: ["M34 50 C34 62 34 74 35 79 C36 94 56 94 57 79 C58 74 58 62 58 50", "M58 50 C58 66 58 84 58 96 C58 104 50 107 45 102"],
+  ч: ["M38 50 L38 72 C38 92 62 92 78 82", "M78 50 L78 90"],
+  ш: ["M32 50 L32 78 C32 88 52 88 54 78 L54 50", "M54 50 L54 78 C54 94 74 94 76 78 L76 50"],
+  щ: ["M32 50 L32 78 C32 88 52 88 54 78 L54 50", "M54 50 C54 66 54 84 54 96 C54 104 46 107 41 102"],
+  ъ: ["M34 66 L34 90", "M34 68 L58 66 C70 66 76 74 74 82 C72 90 62 94 52 91"],
+  ы: ["M38 50 L38 90", "M38 66 L58 64 C70 64 76 74 74 82 C72 90 62 94 52 91"],
+  ь: ["M44 50 L44 90", "M44 66 C56 64 68 70 66 80 C64 88 54 92 44 89"],
+  э: ["M37 54 L39 52 L42 51 L45 50 L48 50 L51 50 L54 51 L57 52 L60 54 L62 56 L64 58 L66 61 L67 64 L68 67 L68 70 L68 73 L67 76 L66 79 L64 82 L62 84 L60 86 L57 88 L54 89 L51 90 L48 90 L45 90 L42 89 L39 88 L37 86", "M34 69 L70 68"],
+  ю: ["M30 50 L30 90", "M30 68 L39 68", "M56 50 L60 51 L64 52 L67 54 L70 58 L72 61 L74 66 L74 70 L74 74 L72 79 L70 82 L67 86 L64 88 L60 89 L56 90 L52 89 L48 88 L45 86 L42 82 L40 79 L38 74 L38 70 L38 66 L40 61 L42 58 L45 54 L48 52 L52 51 L56 50"],
+  я: ["M64 50 L64 90", "M64 50 C52 48 42 54 42 64 C42 72 52 76 62 74", "M42 64 C38 74 32 82 28 90"]
+};
 let trace = null;
 
 // Показ карточки в меню только школьникам
@@ -1159,17 +1228,7 @@ function openTrace(fresh){
     trace = { i: 0, phase: 'upper', fails: 0, strokes: [], inkLen: 0 };
   }
   showScreen('screen-trace');
-  // рукописный шрифт мог ещё не загрузиться — ждём и стартуем
-  const go = () => startTraceLetter();
-  if(document.fonts && document.fonts.load){
-    Promise.all([
-      document.fonts.load('400 100px "Caveat"'),
-      document.fonts.load('400 100px "Bad Script"'),
-      document.fonts.ready
-    ]).then(go, go);
-  }else{
-    go();
-  }
+  startTraceLetter();
 }
 
 function startTraceLetter(announce){
@@ -1197,37 +1256,81 @@ function speakTraceTask(){
   speak((big ? 'Обведи большую букву ' : 'Обведи маленькую букву ') + trace.ch);
 }
 
-// Подбираем размер шрифта так, чтобы буква влезала в canvas целиком
-function traceFontPx(ctx, size){
-  let px = Math.round(size * 0.72);
-  ctx.font = '400 ' + px + 'px ' + TRACE_FONT;
-  let m = ctx.measureText(trace.ch);
-  const w = m.width;
-  if(w > size * 0.8){ px = Math.floor(px * size * 0.8 / w); ctx.font = '400 ' + px + 'px ' + TRACE_FONT; }
-  m = ctx.measureText(trace.ch);
-  const h = (m.actualBoundingBoxAscent || px * 0.75) + (m.actualBoundingBoxDescent || px * 0.25);
-  if(h > size * 0.7){ px = Math.floor(px * size * 0.7 / h); ctx.font = '400 ' + px + 'px ' + TRACE_FONT; }
-  return px;
+// Рисуем контуры буквы: путь из M/L/C превращаем в линии canvas.
+// Точки над Ё/Й приходят нулевыми отрезками — рисуем их кружками.
+function strokePaths(ctx, paths){
+  (paths || []).forEach(d => {
+    const t = d.match(/[MLC]|-?\d+(?:\.\d+)?/g);
+    if(!t){ return; }
+    let i = 0, cmd = '';
+    let pts = [];
+    const flush = () => {
+      if(!pts.length){ return; }
+      const a = pts[0], b = pts[pts.length - 1];
+      if(pts.length === 1 || Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.5){
+        ctx.beginPath();
+        ctx.arc(a[0], a[1], ctx.lineWidth / 2, 0, Math.PI * 2);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.fill();
+      }else{
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        for(let j = 1; j < pts.length; j++){ ctx.lineTo(pts[j][0], pts[j][1]); }
+        ctx.stroke();
+      }
+      pts = [];
+    };
+    while(i < t.length){
+      const tok = t[i];
+      if(tok === 'M' || tok === 'L' || tok === 'C'){ cmd = tok; i++; continue; }
+      if(cmd === 'M' || cmd === 'L'){
+        pts.push([+tok, +t[i + 1]]); i += 2;
+      }else if(cmd === 'C' && pts.length){
+        const x0 = pts[pts.length - 1][0], y0 = pts[pts.length - 1][1];
+        const x1 = +tok, y1 = +t[i + 1], x2 = +t[i + 2], y2 = +t[i + 3],
+              x3 = +t[i + 4], y3 = +t[i + 5];
+        for(let j = 1; j <= 16; j++){
+          const u = j / 16, v = 1 - u;
+          pts.push([
+            v*v*v*x0 + 3*v*v*u*x1 + 3*v*u*u*x2 + u*u*u*x3,
+            v*v*v*y0 + 3*v*v*u*y1 + 3*v*u*u*y2 + u*u*u*y3
+          ]);
+        }
+        i += 6;
+      }else{ i++; }
+    }
+    flush();
+  });
+}
+
+// Единая геометрия буквы для контура, подсказки и маски проверки:
+// центр, наклон прописи, масштаб из глиф-бокса 100×130 (baseline y=90)
+function applyGlyphTransform(ctx){
+  ctx.translate(trace.size / 2, trace.yBase);
+  ctx.transform(1, 0, TRACE_SLANT, 1, 0, 0);
+  ctx.scale(trace.scale, trace.scale);
+  ctx.translate(-50, -90);
 }
 
 // Общая геометрия буквы: и контур, и скрытая маска рисуются одинаково,
 // иначе проверка совпадения сломается
 function traceGlyph(ctx, ch, mode, hint){
-  ctx.font = '400 ' + trace.fontPx + 'px ' + TRACE_FONT;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
   ctx.save();
-  ctx.translate(trace.size / 2, trace.yBase);
-  ctx.transform(1, 0, TRACE_SLANT, 1, 0, 0);
-  if(mode === 'fill'){ ctx.fillStyle = hint; ctx.fillText(ch, 0, 0); }
-  else { ctx.strokeStyle = hint; ctx.lineWidth = 2; ctx.strokeText(ch, 0, 0); }
+  applyGlyphTransform(ctx);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = hint;
+  ctx.lineWidth = mode === 'fill' ? TRACE_STROKE + 5 : TRACE_STROKE;
+  strokePaths(ctx, TRACE_PATHS[ch] || []);
   ctx.restore();
 }
 
 // Линии-направляющие, как в прописи: верхняя строка, пунктир посередине, базовая
 function drawTraceGuides(ctx){
   const size = trace.size;
-  const top = trace.yBase - trace.asc;
+  const big = trace.phase === 'upper';
+  const s = trace.scale;
+  const top = trace.yBase - (big ? 75 : 40) * s;
   const base = trace.yBase;
   ctx.save();
   ctx.lineWidth = 2;
@@ -1240,7 +1343,7 @@ function drawTraceGuides(ctx){
   });
   ctx.setLineDash([8, 8]);
   ctx.strokeStyle = '#c3cfdd';
-  const mid = top + (base - top) * 0.52;
+  const mid = trace.yBase - (big ? 37 : 20) * s;
   ctx.beginPath();
   ctx.moveTo(m, mid); ctx.lineTo(size - m, mid);
   ctx.stroke();
@@ -1262,11 +1365,8 @@ function setupTraceCanvas(){
   trace.size = size;
   trace.ctx = ctx;
   trace.canvas = canvas;
-  trace.yBase = Math.round(size * 0.72);
-  trace.fontPx = traceFontPx(ctx, size);
-  const m = ctx.measureText(trace.ch);
-  trace.asc = m.actualBoundingBoxAscent || trace.fontPx * 0.7;
-  trace.desc = m.actualBoundingBoxDescent || trace.fontPx * 0.2;
+  trace.scale = size * 0.62 / 100;
+  trace.yBase = Math.round(size * (trace.phase === 'upper' ? 0.74 : 0.64));
 }
 
 // Рисуем фон: линии-направляющие, контур буквы (+ подсказка-заливка после неудач)
@@ -1369,15 +1469,13 @@ function checkTrace(){
   const off = document.createElement('canvas');
   off.width = size; off.height = size;
   const octx = off.getContext('2d');
-  octx.font = '400 ' + trace.fontPx + 'px ' + TRACE_FONT;
-  octx.textAlign = 'center';
-  octx.textBaseline = 'middle';
-  octx.fillStyle = '#000';
-  octx.textBaseline = 'alphabetic';
   octx.save();
-  octx.translate(size / 2, trace.yBase);
-  octx.transform(1, 0, TRACE_SLANT, 1, 0, 0);
-  octx.fillText(trace.ch, 0, 0);
+  applyGlyphTransform(octx);
+  octx.lineCap = 'round';
+  octx.lineJoin = 'round';
+  octx.strokeStyle = '#000';
+  octx.lineWidth = TRACE_STROKE;
+  strokePaths(octx, TRACE_PATHS[trace.ch] || []);
   octx.restore();
   const data = octx.getImageData(0, 0, size, size).data;
   const glyph = new Set();
